@@ -8,8 +8,9 @@ const stages = [
   ['surfaces', 'Detecting surfaces'],
 ] as const
 
-export function UploadJobPill({ job, onDismiss, onRetry, onLoad }: {
+export function UploadJobPill({ job, active, onDismiss, onRetry, onLoad }: {
   job: UploadJob
+  active?: boolean
   onDismiss: () => void
   onRetry: (file: File) => void
   onLoad: (photo: UploadedPhoto) => void
@@ -36,7 +37,7 @@ export function UploadJobPill({ job, onDismiss, onRetry, onLoad }: {
         <p className="job-caption" role={job.phase === 'error' ? 'alert' : undefined}
           title={job.phase === 'error' ? job.error : undefined}>
           {job.phase === 'error' ? job.error : job.phase === 'ready'
-            ? 'Available in the preset switcher'
+            ? (active ? 'Loaded on stage · saved in presets' : 'Available in the preset switcher')
             : 'Keep playing presets while Gemini layers your photo'}
         </p>
       </div>
@@ -58,7 +59,7 @@ export function UploadJobPill({ job, onDismiss, onRetry, onLoad }: {
         <time className="job-timer" aria-label="Elapsed time" dateTime={`PT${elapsed}S`}>{timer}</time>
       </div>
       <div className="job-actions">
-        {job.phase === 'ready' && <button className="switch-btn job-load" type="button" onClick={() => onLoad(job.photo)}>Load Photo →</button>}
+        {job.phase === 'ready' && !active && <button className="switch-btn job-load" type="button" onClick={() => onLoad(job.photo)}>Load Photo →</button>}
         {job.phase === 'error' && <button className="switch-btn" type="button" onClick={() => onRetry(job.file)}>Retry</button>}
         <button type="button" className="switch-btn job-close" aria-label={step >= 0 ? 'Cancel upload' : 'Dismiss upload job'} onClick={onDismiss}>×</button>
       </div>

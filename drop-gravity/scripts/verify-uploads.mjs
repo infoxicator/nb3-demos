@@ -121,7 +121,7 @@ async function verify(width, height) {
   const elapsed = await job.getByLabel('Elapsed time').innerText()
   assert.match(elapsed, /^0:0[4-9]$/)
   await button('Your Photo').waitFor()
-  await stageTitle('Neon Shelf')
+  await loaded('record-room.jpg')
   await page.waitForSelector('canvas[data-mode="zero-g"]')
   const pillBox = await job.boundingBox()
   const canvasBox = await canvas.boundingBox()
@@ -129,9 +129,10 @@ async function verify(width, height) {
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth === innerWidth && document.documentElement.scrollHeight === innerHeight))
   await capture('r5-02-upload-ready-pill')
 
+  await button('Cozy Desk Chaos').click()
+  await loaded('Cozy Desk Chaos')
   await button('Load Photo →').click()
   await loaded('record-room.jpg')
-  await page.waitForSelector('canvas[data-mode="zero-g"]')
   await button('Cozy Desk Chaos').click()
   await loaded('Cozy Desk Chaos')
   await button('Your Photo').click()
@@ -149,7 +150,7 @@ async function verify(width, height) {
   await button('Retry').click()
   await observe('ready')
   await button('Your Photo 2').waitFor()
-  await stageTitle('record-room.jpg')
+  await loaded('retry-room.jpg')
 
   scenario = 'cancel'
   await send('canceled.jpg')
@@ -161,7 +162,7 @@ async function verify(width, height) {
   await delay(250)
   assert.equal(await job.count(), 0)
   assert.equal(await button('Your Photo 3').count(), 0)
-  await stageTitle('record-room.jpg')
+  await stageTitle('retry-room.jpg')
 
   await send('invalid.jpg', Buffer.from('invalid image'))
   await observe('error')

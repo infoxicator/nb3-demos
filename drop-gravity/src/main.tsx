@@ -103,6 +103,7 @@ function App() {
   const canvas = useRef<HTMLCanvasElement>(null)
   const controller = useRef<AbortController | null>(null)
   const simulation = useRef<ReturnType<typeof createPhysics> | null>(null)
+  const autoLoaded = useRef<string | undefined>(undefined)
 
   function begin(message: string, preview: string) {
     controller.current?.abort()
@@ -151,6 +152,13 @@ function App() {
     setError(undefined)
     show(photo.id, photo.title, photo.scene)
   }
+
+  useEffect(() => {
+    if (uploads.job?.phase !== 'ready') return
+    if (autoLoaded.current === uploads.job.photo.id) return
+    autoLoaded.current = uploads.job.photo.id
+    loadUploaded(uploads.job.photo)
+  }, [uploads.job])
 
   useEffect(() => {
     void selectPreset(presets[0])
@@ -319,8 +327,8 @@ function App() {
         <section className="stage" aria-label="Photo stage" aria-busy={Boolean(loading)}>
           <div className="stage-header" data-upload={Boolean(uploads.job)}>
             <span className="stage-title"><i />{current?.title ?? presets[0].name}</span>
-            {uploads.job && <UploadJobPill job={uploads.job} onDismiss={uploads.cancel}
-              onRetry={file => void uploads.start(file)} onLoad={loadUploaded} />}
+            {uploads.job && <UploadJobPill job={uploads.job} active={uploads.job.phase === 'ready' && current?.id === uploads.job.photo.id}
+              onDismiss={uploads.cancel} onRetry={file => void uploads.start(file)} onLoad={loadUploaded} />}
             <span className="stage-tool"><Icon name={tool} size={14} /> {toolInfo.name} <kbd aria-hidden="true">{toolInfo.key}</kbd></span>
           </div>
           <div className="stage-area">
