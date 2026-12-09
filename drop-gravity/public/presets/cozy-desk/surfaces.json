@@ -1,0 +1,7 @@
+{
+  "surfaces": [
+    { "id": "top-shelf", "label": "Top walnut shelf", "kind": "shelf", "x1": 0.119, "y1": 0.273, "x2": 0.881, "y2": 0.273 },
+    { "id": "bottom-shelf", "label": "Bottom walnut shelf", "kind": "shelf", "x1": 0.119, "y1": 0.51, "x2": 0.881, "y2": 0.51 },
+    { "id": "floor", "label": "Terracotta floor", "kind": "floor", "x1": 0, "y1": 0.975, "x2": 1, "y2": 0.975 }
+  ]
+}

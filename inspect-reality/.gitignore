@@ -1,0 +1,7 @@
+.env*
+.nb3-cache/
+.pnpm-store/
+.cache/
+node_modules/
+dist/
+verification/browser-profile/

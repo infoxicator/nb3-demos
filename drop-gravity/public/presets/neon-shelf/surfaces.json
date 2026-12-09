@@ -1,0 +1,7 @@
+{
+  "surfaces": [
+    { "id": "top-shelf", "label": "Upper collector shelf", "kind": "shelf", "x1": 0.198, "y1": 0.3765, "x2": 0.802, "y2": 0.3765 },
+    { "id": "bottom-shelf", "label": "Lower collector shelf", "kind": "shelf", "x1": 0.148, "y1": 0.651, "x2": 0.852, "y2": 0.651 },
+    { "id": "floor", "label": "Dark hardwood floor", "kind": "floor", "x1": 0, "y1": 0.974, "x2": 1, "y2": 0.974 }
+  ]
+}

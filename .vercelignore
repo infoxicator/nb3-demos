@@ -1,0 +1,16 @@
+.env
+.env.*
+**/.env
+**/.env.*
+node_modules
+**/node_modules
+.cache
+**/.cache
+**/.nb3-cache
+**/.local
+**/.pnpm-store
+**/verification
+probe
+drop-gravity/fixtures
+.git
+.DS_Store

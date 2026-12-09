@@ -1,0 +1,8 @@
+packages:
+  - landing
+  - drop-gravity
+  - inspect-reality
+  - infinite-myst
+
+allowBuilds:
+  esbuild: true

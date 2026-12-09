@@ -1,0 +1,13 @@
+{
+  "root": {
+    "image": "/presets/lantern-alley-image.jpg",
+    "depth": "/presets/lantern-alley-depth.jpg",
+    "normals": "/presets/lantern-alley-normals.jpg",
+    "svg": "/presets/lantern-alley-svg.svg"
+  },
+  "destination": {
+    "image": "/presets/lantern-courtyard-image.jpg",
+    "depth": "/presets/lantern-courtyard-depth.jpg",
+    "normals": "/presets/lantern-courtyard-normals.jpg"
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "surfaces": [
+    { "id": "top-shelf", "label": "Upper ash shelf", "kind": "shelf", "x1": 0.185, "y1": 0.376, "x2": 0.811, "y2": 0.376 },
+    { "id": "bottom-shelf", "label": "Lower ash shelf", "kind": "shelf", "x1": 0.150, "y1": 0.628, "x2": 0.845, "y2": 0.628 },
+    { "id": "floor", "label": "Hardwood floor", "kind": "floor", "x1": 0, "y1": 0.975, "x2": 1, "y2": 0.975 }
+  ]
+}

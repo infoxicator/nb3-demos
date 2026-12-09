@@ -1,0 +1,174 @@
+import { useEffect, useRef, useState } from 'react'
+import { loadImage, parseSvgLayers } from './svgLayerParser'
+import type { Scene } from './svgLayerParser'
+import { readSurfaces } from './surfaceData'
+import { uploadStreamType } from './uploadProtocol'
+import type { Decomposition, RemoteUploadPhase, UploadEvent } from './uploadProtocol'
+
+const sourceTypes = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif'])
+const maxUpload = 4 * 1024 * 1024
+const keyStorage = 'nb3-gemini-api-key'
+
+function readStoredApiKey() {
+  try {
+    return localStorage.getItem(keyStorage)?.trim() || ''
+  } catch {
+    return ''
+  }
+}
+
+export interface UploadedPhoto {
+  id: string
+  title: string
+  scene: Scene
+}
+
+export type UploadJob = {
+  file: File
+  started: number
+  thumbnail?: string
+} & (
+  | { phase: 'uploading' | RemoteUploadPhase; ended?: never }
+  | { phase: 'ready'; photo: UploadedPhoto; ended: number }
+  | { phase: 'error'; error: string; ended: number }
+)
+
+async function prepareUpload(file: File, photo?: HTMLImageElement) {
+  if (!photo && file.type !== 'image/heic' && file.type !== 'image/heif') {
+    throw new Error('This file could not be opened as a photo.')
+  }
+  if (sourceTypes.has(file.type) && file.size <= maxUpload) return file
+  if (!photo) throw new Error('Choose a photo smaller than 12 MB or export it as JPEG.')
+  const frame = document.createElement('canvas')
+  const scale = Math.min(1, 2048 / Math.max(photo.naturalWidth, photo.naturalHeight))
+  frame.width = Math.max(1, Math.round(photo.naturalWidth * scale))
+  frame.height = Math.max(1, Math.round(photo.naturalHeight * scale))
+  const context = frame.getContext('2d')!
+  context.fillStyle = '#fff'
+  context.fillRect(0, 0, frame.width, frame.height)
+  context.drawImage(photo, 0, 0, frame.width, frame.height)
+  const converted = await new Promise<Blob | null>(resolve => frame.toBlob(resolve, 'image/jpeg', 0.92))
+  if (!converted || converted.size > maxUpload) throw new Error('Choose a photo smaller than 12 MB.')
+  return converted
+}
+
+function jobThumbnail(photo: HTMLImageElement) {
+  const frame = document.createElement('canvas')
+  frame.width = 60
+  frame.height = 60
+  const size = Math.min(photo.naturalWidth, photo.naturalHeight)
+  frame.getContext('2d')!.drawImage(photo, (photo.naturalWidth - size) / 2, (photo.naturalHeight - size) / 2, size, size, 0, 0, 60, 60)
+  return frame.toDataURL('image/jpeg', 0.85)
+}
+
+async function requestDecomposition(body: Blob, signal: AbortSignal, onStage: (phase: RemoteUploadPhase) => void) {
+  const apiKey = readStoredApiKey()
+  const response = await fetch('/api/drop-gravity/decompose', {
+    method: 'POST',
+    headers: {
+      'content-type': body.type,
+      accept: uploadStreamType,
+      ...(apiKey ? { 'x-gemini-api-key': apiKey } : {}),
+    },
+    body,
+    signal,
+  })
+  if (!response.headers.get('content-type')?.includes(uploadStreamType)) {
+    const result = await response.json() as Decomposition
+    if (!response.ok || !result.svg) throw new Error(result.error ?? 'Could not prepare this photo.')
+    return result
+  }
+  if (!response.body) throw new Error('No response from the photo processor.')
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
+  let fragments: string[] = []
+  try {
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      const lines = value.split('\n')
+      for (const [index, line] of lines.entries()) {
+        fragments.push(line)
+        if (index === lines.length - 1) continue
+        const message = fragments.join('')
+        fragments = []
+        if (!message) continue
+        const event = JSON.parse(message) as UploadEvent
+        if (event.type === 'stage' && (event.stage === 'layering' || event.stage === 'surfaces')) onStage(event.stage)
+        if (event.type === 'error') throw new Error(event.error)
+        if (event.type === 'result' && event.result.svg) return event.result
+      }
+    }
+    throw new Error('The photo processor ended the job early.')
+  } finally {
+    await reader.cancel().catch(() => undefined)
+    reader.releaseLock()
+  }
+}
+
+export function useUploadJob() {
+  const [job, setJob] = useState<UploadJob>()
+  const [photos, setPhotos] = useState<UploadedPhoto[]>([])
+  const active = useRef<{ request: AbortController; url: string } | undefined>(undefined)
+  const savedUrls = useRef(new Set<string>())
+  const nextId = useRef(1)
+
+  function cancel() {
+    const previous = active.current
+    active.current = undefined
+    if (previous) {
+      previous.request.abort()
+      URL.revokeObjectURL(previous.url)
+    }
+    setJob(undefined)
+  }
+
+  async function start(file: File) {
+    cancel()
+    const url = URL.createObjectURL(file)
+    const request = new AbortController()
+    const { signal } = request
+    active.current = { request, url }
+    const started = Date.now()
+    let thumbnail: string | undefined
+    setJob({ file, started, phase: 'uploading' })
+    try {
+      const photo = await loadImage(url).catch(() => undefined)
+      signal.throwIfAborted()
+      if (photo) {
+        thumbnail = jobThumbnail(photo)
+        setJob({ file, started, phase: 'uploading', thumbnail })
+      }
+      const body = await prepareUpload(file, photo)
+      signal.throwIfAborted()
+      const result = await requestDecomposition(body, signal, phase => {
+        if (!signal.aborted) setJob({ file, started, phase, thumbnail })
+      })
+      signal.throwIfAborted()
+      const still = photo ?? (result.preview ? await loadImage(result.preview) : undefined)
+      if (!still) throw new Error('This browser could not show the photo. Try exporting it as JPEG.')
+      thumbnail ??= jobThumbnail(still)
+      const scene = await parseSvgLayers(result.svg!, still, undefined, readSurfaces(result.surfaces))
+      signal.throwIfAborted()
+      const saved = { id: `upload-${nextId.current++}`, title: file.name, scene }
+      if (photo) savedUrls.current.add(url)
+      setPhotos(previous => [...previous, saved])
+      setJob({ file, started, thumbnail, phase: 'ready', photo: saved, ended: Date.now() })
+    } catch (reason) {
+      if (!signal.aborted) setJob({
+        file, started, thumbnail, phase: 'error', ended: Date.now(),
+        error: reason instanceof Error ? reason.message : 'Could not prepare this photo.',
+      })
+    } finally {
+      if (active.current?.request === request) active.current = undefined
+      if (!savedUrls.current.has(url)) URL.revokeObjectURL(url)
+    }
+  }
+
+  useEffect(() => () => {
+    active.current?.request.abort()
+    if (active.current) URL.revokeObjectURL(active.current.url)
+    for (const url of savedUrls.current) URL.revokeObjectURL(url)
+  }, [])
+
+  return { job, photos, start, cancel }
+}

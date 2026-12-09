@@ -1,0 +1,26 @@
+# Secrets & local env
+.env
+.env.*
+**/.env
+**/.env.*
+
+# Dependencies & build outputs
+node_modules/
+**/node_modules/
+dist/
+**/dist/
+.vercel/
+
+# Caches, local stores & scratch/verification artifacts
+.cache/
+**/.cache/
+**/.nb3-cache/
+**/.local/
+**/.pnpm-store/
+**/verification/
+probe/
+drop-gravity/fixtures/
+
+# OS files
+.DS_Store
+**/.DS_Store

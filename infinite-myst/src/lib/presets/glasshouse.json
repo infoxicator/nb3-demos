@@ -1,0 +1,13 @@
+{
+  "root": {
+    "image": "/presets/glasshouse-image.jpg",
+    "depth": "/presets/glasshouse-depth.jpg",
+    "normals": "/presets/glasshouse-normals.jpg",
+    "svg": "/presets/glasshouse-svg.svg"
+  },
+  "destination": {
+    "image": "/presets/fern-garden-image.jpg",
+    "depth": "/presets/fern-garden-depth.jpg",
+    "normals": "/presets/fern-garden-normals.jpg"
+  }
+}

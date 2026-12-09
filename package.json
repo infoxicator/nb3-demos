@@ -1,0 +1,26 @@
+{
+  "name": "nb3-demos",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "build": "node scripts/build-all.mjs",
+    "build:landing": "pnpm --filter nb3-landing build",
+    "build:drop-gravity": "pnpm --filter drop-gravity build",
+    "build:inspect-reality": "pnpm --filter inspect-reality build",
+    "build:infinite-myst": "pnpm --filter infinite-myst build",
+    "dev:landing": "pnpm --filter nb3-landing dev",
+    "dev:drop-gravity": "pnpm --filter drop-gravity dev",
+    "dev:inspect-reality": "pnpm --filter inspect-reality dev",
+    "dev:infinite-myst": "pnpm --filter infinite-myst dev"
+  },
+  "dependencies": {
+    "@xmldom/xmldom": "^0.9.12"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.9.0"
+  }
+}

@@ -1,0 +1,26 @@
+export const showcase = [
+  {
+    id: 'lantern-alley',
+    name: 'Lantern Alley',
+    note: 'Stone passage · Dusk',
+    point: { x: 0.55, y: 0.54 },
+    opening: { left: 0.43, right: 0.66, top: 0.21, bottom: 0.72 },
+    passage: 'Through the arch',
+    destination: 'lantern-courtyard',
+    destinationName: 'Lantern Courtyard',
+    destinationNote: 'Enclosed garden · Dusk',
+    cue: 'Walk through the central amber-lit stone arch and emerge into the small enclosed courtyard glimpsed beyond it. Preserve the wet cobblestones, historic pale stone walls, potted olive trees, warm lanterns, and blue-hour light. Show the courtyard from eye level with the arch now behind the camera.',
+  },
+  {
+    id: 'glasshouse',
+    name: 'Glasshouse',
+    note: 'Conservatory · Morning',
+    point: { x: 0.505, y: 0.55 },
+    opening: { left: 0.35, right: 0.65, top: 0.19, bottom: 0.82 },
+    passage: 'Into the garden',
+    destination: 'fern-garden',
+    destinationName: 'Fern Garden',
+    destinationNote: 'Tropical garden · Morning',
+    cue: 'Walk through the open center door and down the sunlit stone path. Show the tropical fern garden beyond the glasshouse at eye level, with tall tree ferns, wet stone, pools of sunlight, and natural morning mist. Keep the source photograph’s realistic materials and morning light.',
+  },
+]
