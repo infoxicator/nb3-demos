@@ -1,5 +1,5 @@
 import { createRoot } from 'react-dom/client'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, DragEvent } from 'react'
 import type { Vector } from 'matter-js'
 import { GravityCompass, gravityTelemetry, Icon } from './components/instruments'
@@ -8,7 +8,7 @@ import { useUploadJob } from './lib/useUploadJob'
 import type { UploadedPhoto } from './lib/useUploadJob'
 import { layerColor } from './lib/physicsEffects'
 import { createImpactAudio } from './lib/impactAudio'
-import { createPhysics } from './lib/physicsEngine'
+import { createPhysics, zeroGravity } from './lib/physicsEngine'
 import type { Mode, Tool } from './lib/physicsEngine'
 import { loadImage, parseSvgLayers } from './lib/svgLayerParser'
 import type { Scene, Sprite } from './lib/svgLayerParser'
@@ -91,7 +91,7 @@ function App() {
   const [audio] = useState(createImpactAudio)
   const [tool, setTool] = useState<Tool>('slingshot')
   const [surfaceMode, setSurfaceMode] = useState<SurfaceMode>('all')
-  const [gravity, setGravity] = useState<Vector>(floor)
+  const [gravity, setGravity] = useState<Vector>(zeroGravity)
   const [pins, setPins] = useState<Set<number>>(() => new Set())
   const [highlight, setHighlight] = useState<number>()
   const [lock, setLock] = useState(0)
@@ -117,9 +117,9 @@ function App() {
 
   function show(id: string, title: string, scene: Scene) {
     setXray(false)
-    setMode('still')
+    setGravity(zeroGravity)
+    previousGravity.current = floor
     setLock(0)
-    currentMode.current = 'still'
     setPins(new Set())
     setHighlight(undefined)
     setCurrent({ id, title, scene })
@@ -157,7 +157,7 @@ function App() {
     return () => controller.current?.abort()
   }, [])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!current || !canvas.current) return
     const physics = createPhysics(canvas.current, current.scene, next => {
       if (next === 'still' && currentMode.current === 'resetting') setLock(value => value + 1)
@@ -165,6 +165,7 @@ function App() {
       setMode(next)
     }, audio.impact)
     simulation.current = physics
+    physics.drop()
     return () => {
       physics.destroy()
       simulation.current = null
@@ -176,7 +177,6 @@ function App() {
   useEffect(() => simulation.current?.slowMotion(slowMo), [current, slowMo])
   useEffect(() => simulation.current?.setTool(tool), [current, tool])
   useEffect(() => simulation.current?.setSurfaceMode(surfaceMode), [current, surfaceMode])
-  useEffect(() => simulation.current?.setGravity(gravity), [current, gravity])
   useEffect(() => simulation.current?.highlight(highlight), [current, highlight])
 
   function onDrop(event: DragEvent<HTMLElement>) {
@@ -199,13 +199,15 @@ function App() {
   const thumbnails = useMemo(() => scene?.sprites.map(thumbnail) ?? [], [scene])
 
   function aim(vector: Vector) {
-    const next = Math.hypot(vector.x, vector.y) < 0.05 ? { x: 0, y: 0 } : vector
+    const next = Math.hypot(vector.x, vector.y) < 0.05 ? zeroGravity : vector
     if (next.x || next.y) previousGravity.current = next
+    simulation.current?.setGravity(next)
     setGravity(next)
   }
 
   function toggleZero() {
-    aim(gravity.x || gravity.y ? { x: 0, y: 0 } : previousGravity.current)
+    aim(gravity.x || gravity.y ? zeroGravity : previousGravity.current)
+    simulation.current?.drop()
   }
 
   function primary() {

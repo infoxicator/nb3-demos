@@ -8,6 +8,7 @@ const { Bodies, Body, Composite, Constraint, Engine, Events, Query, Vector, Slee
 const frameMs = 1000 / 60
 const simulationStep = frameMs / 2
 
+export const zeroGravity: Matter.Vector = { x: 0, y: 0 }
 export type Mode = 'still' | 'gravity' | 'zero-g' | 'resetting'
 export type Tool = 'slingshot' | 'cannon' | 'vortex'
 
@@ -45,6 +46,7 @@ export function createPhysics(
   const context = canvas.getContext('2d')!
   const engine = Engine.create({ enableSleeping: true, positionIterations: 8 })
   const scale = Math.min(width, height) / 800
+  Object.assign(engine.gravity, zeroGravity)
   engine.gravity.scale = 0.00145 * scale
   const effects = createEffects(scale)
   const silhouettes = new Map<string, HTMLCanvasElement>()
@@ -142,7 +144,7 @@ export function createPhysics(
   let mode: Mode = 'still'
   let surfaceMode: SurfaceMode = 'all'
   let tool: Tool = 'slingshot'
-  let gravity = { x: 0, y: 1 }
+  let gravity = zeroGravity
   let xray = false
   let highlight: number | undefined
   let quakeUntil = 0
@@ -260,16 +262,16 @@ export function createPhysics(
     staged.clear()
   }
 
-  function launch(piece: Piece, impulse: Matter.Vector) {
+  function launch(piece: Piece, impulse: Matter.Vector, spin = 1) {
     Sleeping.set(piece.body, false)
     Body.setVelocity(piece.body, impulse)
-    Body.setAngularVelocity(piece.body, (impulse.x < 0 ? -1 : 1) * (0.023 + Math.random() * 0.038))
+    Body.setAngularVelocity(piece.body, (impulse.x < 0 ? -1 : 1) * (0.023 + Math.random() * 0.038) * spin)
   }
 
-  function releaseFromHome(piece: Piece, impulse: Matter.Vector) {
+  function releaseFromHome(piece: Piece, impulse: Matter.Vector, spin = 1) {
     const { left, right, top, bottom } = touchingEdge(piece.sprite)
     if (!(left || right || top || bottom)) {
-      launch(piece, impulse)
+      launch(piece, impulse, spin)
       return
     }
     const inward = (velocity: number, near: boolean, far: boolean) => {
@@ -281,7 +283,7 @@ export function createPhysics(
     Sleeping.set(piece.body, false)
     Body.setVelocity(piece.body, { x: inward(impulse.x, left, right), y: inward(impulse.y, top, bottom) })
     const oppositeEdges = (left && right) || (top && bottom)
-    Body.setAngularVelocity(piece.body, oppositeEdges ? 0 : Math.sign(impulse.x) * 0.011)
+    Body.setAngularVelocity(piece.body, oppositeEdges ? 0 : Math.sign(impulse.x) * 0.011 * spin)
   }
 
   function releaseStaggered() {
@@ -315,7 +317,18 @@ export function createPhysics(
   function drop() {
     if (mode !== 'still') return
     activate()
-    const order = pieces.filter(piece => !piece.pinned).sort((a, b) => a.home.x - b.home.x)
+    const released = pieces.filter(piece => !piece.pinned)
+    if (gravityMode() === 'zero-g') {
+      for (const piece of released) {
+        const towardsMiddle = piece.home.x < width / 2 ? 1 : -1
+        releaseFromHome(piece, {
+          x: towardsMiddle * (0.9 + Math.random() * 1.8) * scale,
+          y: -(1.7 + Math.random() * 2) * scale,
+        }, 0.25)
+      }
+      return
+    }
+    const order = released.sort((a, b) => a.home.x - b.home.x)
     order.forEach((piece, index) => {
       Composite.remove(engine.world, piece.body)
       staged.set(piece, engine.timing.timestamp + index / Math.max(1, order.length - 1) * 88)
