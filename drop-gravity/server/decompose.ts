@@ -57,7 +57,7 @@ async function uploadBytes(request: IncomingMessage) {
   return Buffer.concat(chunks)
 }
 
-async function generate(photo: Buffer, mimeType: string, key: string, file: string) {
+async function generate(photoBase64: string, mimeType: string, key: string, file: string) {
   const signal = AbortSignal.timeout(120_000)
   let result
   try {
@@ -66,7 +66,7 @@ async function generate(photo: Buffer, mimeType: string, key: string, file: stri
       headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
       signal,
       body: JSON.stringify({
-        contents: [{ parts: [{ inlineData: { mimeType, data: photo.toString('base64') } }, { text: prompt }] }],
+        contents: [{ parts: [{ inlineData: { mimeType, data: photoBase64 } }, { text: prompt }] }],
         generationConfig: { responseModalities: ['TEXT', 'IMAGE'], imageConfig: { imageSize: '1K', task: 'SVG_LAYERING' } },
       }),
     })
@@ -96,8 +96,14 @@ async function handle(request: IncomingMessage, surfacesOnly: boolean, onStage?:
   const photo = await uploadBytes(request)
   const key = await readGeminiKey(request.headers['x-gemini-api-key'])
   if (!key) throw new RequestError(503, 'Set GEMINI_API_KEY in the NB3 LAB root .env.local to upload custom photos.')
-  if (surfacesOnly) return detectSurfaces({ mimeType, data: photo.toString('base64') }, key)
+  const photoBase64 = photo.toString('base64')
+  if (surfacesOnly) return detectSurfaces({ mimeType, data: photoBase64 }, key)
   onStage?.('layering')
+  let surfacesDone = false
+  const surfacePromise = detectSurfaces({ mimeType, data: photoBase64 }, key)
+    .then(detection => ({ surfaces: detection.surfaces, surfaceStatus: 'ready' as const }))
+    .catch(() => undefined)
+    .finally(() => { surfacesDone = true })
   // Keep each credential's cache isolated, including BYOK requests.
   const digest = createHash('sha256').update(JSON.stringify([endpoint, prompt, mimeType, key])).update(photo).digest('hex')
   const file = join(cacheRoot, `${digest}.json`)
@@ -109,7 +115,7 @@ async function handle(request: IncomingMessage, surfacesOnly: boolean, onStage?:
   if (raw === undefined) {
     let job = pending.get(digest)
     if (!job) {
-      job = generate(photo, mimeType, key, file).finally(() => pending.delete(digest))
+      job = generate(photoBase64, mimeType, key, file).finally(() => pending.delete(digest))
       pending.set(digest, job)
     }
     raw = await job
@@ -123,14 +129,21 @@ async function handle(request: IncomingMessage, surfacesOnly: boolean, onStage?:
     : undefined
   const preview = fallback ? `data:${fallback.mimeType};base64,${fallback.data}` : undefined
   const svg = Buffer.from(data, 'base64').toString('utf8')
-  try {
-    const background = extractBackground(svg)
-    if (background && onStage?.('surfaces') !== false) {
-      const detection = await detectSurfaces(background, key)
-      return { svg, cached, preview, surfaces: detection.surfaces, surfaceStatus: 'ready' }
+  if (!surfacesDone && onStage?.('surfaces') === false) {
+    return { svg, cached, preview, surfaces: [], surfaceStatus: 'unavailable' }
+  }
+  const detected = await surfacePromise
+  if (detected) return { svg, cached, preview, ...detected }
+  if (mimeType === 'image/heic' || mimeType === 'image/heif') {
+    try {
+      const background = extractBackground(svg)
+      if (background && onStage?.('surfaces') !== false) {
+        const detection = await detectSurfaces(background, key)
+        return { svg, cached, preview, surfaces: detection.surfaces, surfaceStatus: 'ready' }
+      }
+    } catch {
+      // A detector outage must not discard an otherwise playable decomposition.
     }
-  } catch {
-    // A detector outage must not discard an otherwise playable decomposition.
   }
   return { svg, cached, preview, surfaces: [], surfaceStatus: 'unavailable' }
 }

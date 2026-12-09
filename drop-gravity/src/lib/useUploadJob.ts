@@ -7,6 +7,8 @@ import type { Decomposition, RemoteUploadPhase, UploadEvent } from './uploadProt
 
 const sourceTypes = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif'])
 const maxUpload = 4 * 1024 * 1024
+const maxUploadDimension = 1280
+const maxPassthroughBytes = 512 * 1024
 const keyStorage = 'nb3-gemini-api-key'
 
 function readStoredApiKey() {
@@ -41,19 +43,29 @@ async function prepareUpload(file: File, photo?: HTMLImageElement) {
   if (!file.size || (!photo && mimeType !== 'image/heic' && mimeType !== 'image/heif')) {
     throw new Error('This file could not be opened as a photo.')
   }
-  if (sourceTypes.has(mimeType) && file.size <= maxUpload) {
+  if (!photo) {
+    if (sourceTypes.has(mimeType) && file.size <= maxUpload) {
+      return mimeType === file.type ? file : file.slice(0, file.size, mimeType)
+    }
+    throw new Error('Choose a photo smaller than 4 MB or export it as JPEG.')
+  }
+  const longestSide = Math.max(photo.naturalWidth, photo.naturalHeight)
+  const withinTarget = sourceTypes.has(mimeType) && longestSide <= maxUploadDimension
+  if (withinTarget && file.size <= maxPassthroughBytes) {
     return mimeType === file.type ? file : file.slice(0, file.size, mimeType)
   }
-  if (!photo) throw new Error('Choose a photo smaller than 4 MB or export it as JPEG.')
   const frame = document.createElement('canvas')
-  const scale = Math.min(1, 2048 / Math.max(photo.naturalWidth, photo.naturalHeight))
+  const scale = Math.min(1, maxUploadDimension / longestSide)
   frame.width = Math.max(1, Math.round(photo.naturalWidth * scale))
   frame.height = Math.max(1, Math.round(photo.naturalHeight * scale))
   const context = frame.getContext('2d')!
   context.fillStyle = '#fff'
   context.fillRect(0, 0, frame.width, frame.height)
   context.drawImage(photo, 0, 0, frame.width, frame.height)
-  const converted = await new Promise<Blob | null>(resolve => frame.toBlob(resolve, 'image/jpeg', 0.92))
+  const converted = await new Promise<Blob | null>(resolve => frame.toBlob(resolve, 'image/jpeg', 0.86))
+  if (withinTarget && file.size <= maxUpload && (!converted || converted.size >= file.size)) {
+    return mimeType === file.type ? file : file.slice(0, file.size, mimeType)
+  }
   if (!converted || converted.size > maxUpload) throw new Error('This photo could not be compressed. Try exporting it as JPEG.')
   return converted
 }

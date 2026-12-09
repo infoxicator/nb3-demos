@@ -8,7 +8,7 @@ const nb3Endpoint = 'https://generativelanguage.googleapis.com/v1beta/models/gem
 const nb3Prompt = 'Convert this into a layered editable SVG with separate <g> groups for the clean inpainted background, individual movable foreground objects as transparent RGBA images, and live editable <text> elements.'
 const surfaceModel = 'gemini-3.1-flash-lite'
 const surfaceEndpoint = `https://generativelanguage.googleapis.com/v1beta/models/${surfaceModel}:generateContent`
-const surfacePrompt = 'Map a clean background image to the static support geometry for an interactive side-view 2D physics toy. Report only visible, credible horizontal or mildly sloped tops of shelves, counters, tabletops, vehicle hoods, ledges and the floor/road. Use a single thin segment per usable surface; omit walls, furniture silhouettes, background perspective seams and vertical edges. For a shelf or counter measure the actual support plane on the top face where a tabletop object sits, not the bottom/front edge. Ends should stop at the real furniture ends. Place the floor/road landing segment low in the image on the visible foreground surface (roughly within the bottom 10% where appropriate), not at a distant horizon/wall seam. Return at most one foreground ground segment. For a composite poster only identify geometry inside the actual photograph; do not draw colliders across white graphic panels. No invented surfaces. Coordinates are normalized strictly to [0,1] with origin at top left. Use concise English labels and unique kebab-case ids. Return only the specified JSON object.'
+const surfacePrompt = 'Map this scene image to the static support geometry for an interactive side-view 2D physics toy. Ignore movable foreground objects sitting on surfaces and report only visible, credible horizontal or mildly sloped tops of shelves, counters, tabletops, vehicle hoods, ledges and the floor/road. Use a single thin segment per usable surface; omit walls, furniture silhouettes, background perspective seams and vertical edges. For a shelf or counter measure the actual support plane on the top face where a tabletop object sits, not the bottom/front edge. Ends should stop at the real furniture ends. Place the floor/road landing segment low in the image on the visible foreground surface (roughly within the bottom 10% where appropriate), not at a distant horizon/wall seam. Return at most one foreground ground segment. For a composite poster only identify geometry inside the actual photograph; do not draw colliders across white graphic panels. No invented surfaces. Coordinates are normalized strictly to [0,1] with origin at top left. Use concise English labels and unique kebab-case ids. Return only the specified JSON object.'
 
 const surfaceKinds = ['shelf', 'counter', 'table', 'hood', 'ledge', 'floor', 'road']
 const fields = ['x1', 'y1', 'x2', 'y2']
@@ -177,7 +177,7 @@ async function uploadBytes(request) {
   return Buffer.concat(chunks)
 }
 
-async function generate(photo, mimeType, key, file) {
+async function generate(photoBase64, mimeType, key, file) {
   const signal = AbortSignal.timeout(120_000)
   let result
   try {
@@ -186,7 +186,7 @@ async function generate(photo, mimeType, key, file) {
       headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
       signal,
       body: JSON.stringify({
-        contents: [{ parts: [{ inlineData: { mimeType, data: photo.toString('base64') } }, { text: nb3Prompt }] }],
+        contents: [{ parts: [{ inlineData: { mimeType, data: photoBase64 } }, { text: nb3Prompt }] }],
         generationConfig: { responseModalities: ['TEXT', 'IMAGE'], imageConfig: { imageSize: '1K', task: 'SVG_LAYERING' } },
       }),
     })
@@ -212,8 +212,14 @@ async function handle(request, surfacesOnly, onStage) {
   const photo = await uploadBytes(request)
   const key = readGeminiKey(request.headers['x-gemini-api-key'])
   if (!key) throw new RequestError(503, 'Add your Gemini API key on the NB3 LAB home page (API KEY button) to upload custom photos.')
-  if (surfacesOnly) return detectSurfaces({ mimeType, data: photo.toString('base64') }, key)
+  const photoBase64 = photo.toString('base64')
+  if (surfacesOnly) return detectSurfaces({ mimeType, data: photoBase64 }, key)
   onStage?.('layering')
+  let surfacesDone = false
+  const surfacePromise = detectSurfaces({ mimeType, data: photoBase64 }, key)
+    .then(detection => ({ surfaces: detection.surfaces, surfaceStatus: 'ready' }))
+    .catch(() => undefined)
+    .finally(() => { surfacesDone = true })
   const digest = createHash('sha256').update(JSON.stringify([nb3Endpoint, nb3Prompt, mimeType, key])).update(photo).digest('hex')
   const file = join(cacheRoot, `${digest}.json`)
   let raw = await readFile(file, 'utf8').catch(error => (error.code === 'ENOENT' ? undefined : Promise.reject(error)))
@@ -221,7 +227,7 @@ async function handle(request, surfacesOnly, onStage) {
   if (raw === undefined) {
     let job = pending.get(digest)
     if (!job) {
-      job = generate(photo, mimeType, key, file).finally(() => pending.delete(digest))
+      job = generate(photoBase64, mimeType, key, file).finally(() => pending.delete(digest))
       pending.set(digest, job)
     }
     raw = await job
@@ -235,14 +241,21 @@ async function handle(request, surfacesOnly, onStage) {
     : undefined
   const preview = fallback ? `data:${fallback.mimeType};base64,${fallback.data}` : undefined
   const svg = Buffer.from(data, 'base64').toString('utf8')
-  try {
-    const background = extractBackground(svg)
-    if (background && onStage?.('surfaces') !== false) {
-      const detection = await detectSurfaces(background, key)
-      return { svg, cached, preview, surfaces: detection.surfaces, surfaceStatus: 'ready' }
+  if (!surfacesDone && onStage?.('surfaces') === false) {
+    return { svg, cached, preview, surfaces: [], surfaceStatus: 'unavailable' }
+  }
+  const detected = await surfacePromise
+  if (detected) return { svg, cached, preview, ...detected }
+  if (mimeType === 'image/heic' || mimeType === 'image/heif') {
+    try {
+      const background = extractBackground(svg)
+      if (background && onStage?.('surfaces') !== false) {
+        const detection = await detectSurfaces(background, key)
+        return { svg, cached, preview, surfaces: detection.surfaces, surfaceStatus: 'ready' }
+      }
+    } catch {
+      // Keep playable decomposition if surface detector fails.
     }
-  } catch {
-    // Keep playable decomposition if surface detector fails.
   }
   return { svg, cached, preview, surfaces: [], surfaceStatus: 'unavailable' }
 }
