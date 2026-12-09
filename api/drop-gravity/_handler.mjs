@@ -34,7 +34,7 @@ const surfaceSchema = {
 }
 
 const uploadStreamType = 'application/x-ndjson'
-const maxBytes = 12 * 1024 * 1024
+const maxBytes = 4_500_000
 const imageTypes = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif'])
 const cacheRoot = join(tmpdir(), 'nb3-cache', 'drop-gravity')
 const surfaceCacheRoot = join(tmpdir(), 'nb3-cache', 'drop-gravity-surfaces')
@@ -155,9 +155,13 @@ function readGeminiKey(override) {
 }
 
 async function uploadBytes(request) {
-  if (Buffer.isBuffer(request.body)) return request.body
   if (Number(request.headers['content-length']) > maxBytes) {
-    throw new RequestError(413, 'Choose a photo smaller than 12 MB.')
+    throw new RequestError(413, 'Choose a photo smaller than 4.5 MB.')
+  }
+  if (Buffer.isBuffer(request.body)) {
+    if (request.body.length > maxBytes) throw new RequestError(413, 'Choose a photo smaller than 4.5 MB.')
+    if (!request.body.length) throw new RequestError(400, 'Choose a photo to upload.')
+    return request.body
   }
   const chunks = []
   let size = 0
@@ -165,7 +169,7 @@ async function uploadBytes(request) {
     size += chunk.length
     if (size > maxBytes) {
       request.resume()
-      throw new RequestError(413, 'Choose a photo smaller than 12 MB.')
+      throw new RequestError(413, 'Choose a photo smaller than 4.5 MB.')
     }
     chunks.push(chunk)
   }
@@ -174,20 +178,27 @@ async function uploadBytes(request) {
 }
 
 async function generate(photo, mimeType, key, file) {
-  const upstream = await fetch(nb3Endpoint, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
-    signal: AbortSignal.timeout(55_000),
-    body: JSON.stringify({
-      contents: [{ parts: [{ inlineData: { mimeType, data: photo.toString('base64') } }, { text: nb3Prompt }] }],
-      generationConfig: { responseModalities: ['TEXT', 'IMAGE'], imageConfig: { imageSize: '1K', task: 'SVG_LAYERING' } },
-    }),
-  })
-  if (!upstream.ok) {
-    await upstream.body?.cancel()
-    throw new RequestError(upstream.status === 429 ? 429 : 502, `Gemini returned HTTP ${upstream.status}. Try again or choose a preset.`)
+  const signal = AbortSignal.timeout(120_000)
+  let result
+  try {
+    const upstream = await fetch(nb3Endpoint, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
+      signal,
+      body: JSON.stringify({
+        contents: [{ parts: [{ inlineData: { mimeType, data: photo.toString('base64') } }, { text: nb3Prompt }] }],
+        generationConfig: { responseModalities: ['TEXT', 'IMAGE'], imageConfig: { imageSize: '1K', task: 'SVG_LAYERING' } },
+      }),
+    })
+    if (!upstream.ok) {
+      await upstream.body?.cancel()
+      throw new RequestError(upstream.status === 429 ? 429 : 502, `Gemini returned HTTP ${upstream.status}. Try again or choose a preset.`)
+    }
+    result = await upstream.text()
+  } catch (error) {
+    if (signal.aborted) throw new RequestError(504, 'Gemini took too long to layer this photo. Try again or choose a preset.')
+    throw error
   }
-  const result = await upstream.text()
   await mkdir(cacheRoot, { recursive: true, mode: 0o700 })
   const temporary = `${file}.${randomUUID()}.tmp`
   await writeFile(temporary, result, { mode: 0o600 })

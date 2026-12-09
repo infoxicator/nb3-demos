@@ -34,11 +34,17 @@ export type UploadJob = {
 )
 
 async function prepareUpload(file: File, photo?: HTMLImageElement) {
-  if (!photo && file.type !== 'image/heic' && file.type !== 'image/heif') {
+  const heifExtension = /\.(heic|heif)$/i.exec(file.name)?.[1].toLowerCase()
+  const mimeType = heifExtension && (!file.type || file.type === 'application/octet-stream')
+    ? `image/${heifExtension}`
+    : file.type
+  if (!file.size || (!photo && mimeType !== 'image/heic' && mimeType !== 'image/heif')) {
     throw new Error('This file could not be opened as a photo.')
   }
-  if (sourceTypes.has(file.type) && file.size <= maxUpload) return file
-  if (!photo) throw new Error('Choose a photo smaller than 12 MB or export it as JPEG.')
+  if (sourceTypes.has(mimeType) && file.size <= maxUpload) {
+    return mimeType === file.type ? file : file.slice(0, file.size, mimeType)
+  }
+  if (!photo) throw new Error('Choose a photo smaller than 4 MB or export it as JPEG.')
   const frame = document.createElement('canvas')
   const scale = Math.min(1, 2048 / Math.max(photo.naturalWidth, photo.naturalHeight))
   frame.width = Math.max(1, Math.round(photo.naturalWidth * scale))
@@ -48,7 +54,7 @@ async function prepareUpload(file: File, photo?: HTMLImageElement) {
   context.fillRect(0, 0, frame.width, frame.height)
   context.drawImage(photo, 0, 0, frame.width, frame.height)
   const converted = await new Promise<Blob | null>(resolve => frame.toBlob(resolve, 'image/jpeg', 0.92))
-  if (!converted || converted.size > maxUpload) throw new Error('Choose a photo smaller than 12 MB.')
+  if (!converted || converted.size > maxUpload) throw new Error('This photo could not be compressed. Try exporting it as JPEG.')
   return converted
 }
 
@@ -72,30 +78,54 @@ async function requestDecomposition(body: Blob, signal: AbortSignal, onStage: (p
     },
     body,
     signal,
+  }).catch(() => {
+    signal.throwIfAborted()
+    throw new Error('Could not reach the photo processor. Check your connection and try again.')
   })
   if (!response.headers.get('content-type')?.includes(uploadStreamType)) {
-    const result = await response.json() as Decomposition
-    if (!response.ok || !result.svg) throw new Error(result.error ?? 'Could not prepare this photo.')
-    return result
+    const result = await response.json().catch(() => undefined) as Decomposition | undefined
+    if (response.ok && result?.svg) return result
+    if (result?.error) throw new Error(result.error)
+    if (response.status === 413) throw new Error('The photo is too large. Try a smaller image.')
+    if (response.status === 504) throw new Error('The photo processor timed out. Try again or choose a preset.')
+    if (response.status === 404 || response.ok) throw new Error('The photo processor is unavailable at this address.')
+    throw new Error(`The photo processor returned HTTP ${response.status}. Try again or choose a preset.`)
   }
   if (!response.body) throw new Error('No response from the photo processor.')
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
+  function readEvent(message: string) {
+    if (!message.trim()) return
+    let event: UploadEvent
+    try {
+      event = JSON.parse(message)
+    } catch {
+      throw new Error('The photo processor sent an incomplete response. Try again.')
+    }
+    if (event?.type === 'stage' && (event.stage === 'layering' || event.stage === 'surfaces')) onStage(event.stage)
+    if (event?.type === 'error') throw new Error(event.error)
+    if (event?.type === 'result' && event.result?.svg) return event.result
+  }
+
   let fragments: string[] = []
+  let result: Decomposition | undefined
   try {
     while (true) {
-      const { done, value } = await reader.read()
-      if (done) break
+      const { done, value } = await reader.read().catch(() => {
+        signal.throwIfAborted()
+        throw new Error('The connection to the photo processor was interrupted. Try again.')
+      })
+      if (done) {
+        const final = readEvent(fragments.join('')) ?? result
+        if (final) return final
+        break
+      }
       const lines = value.split('\n')
       for (const [index, line] of lines.entries()) {
         fragments.push(line)
         if (index === lines.length - 1) continue
         const message = fragments.join('')
         fragments = []
-        if (!message) continue
-        const event = JSON.parse(message) as UploadEvent
-        if (event.type === 'stage' && (event.stage === 'layering' || event.stage === 'surfaces')) onStage(event.stage)
-        if (event.type === 'error') throw new Error(event.error)
-        if (event.type === 'result' && event.result.svg) return event.result
+        result = readEvent(message) ?? result
       }
     }
     throw new Error('The photo processor ended the job early.')

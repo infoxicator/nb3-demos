@@ -2,13 +2,17 @@ import { createHash, randomUUID } from 'node:crypto'
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { parseEnv } from 'node:util'
 import { detectSurfaces, extractBackground } from './surfaces.ts'
 import { uploadStreamType } from '../src/lib/uploadProtocol.ts'
 import type { RemoteUploadPhase, UploadEvent } from '../src/lib/uploadProtocol.ts'
 
-const cacheRoot = process.env.VERCEL ? join(tmpdir(), 'nb3-cache', 'drop-gravity') : resolve('.cache/nb3')
+const cacheRoot = process.env.VERCEL
+  ? join(tmpdir(), 'nb3-cache', 'drop-gravity')
+  : fileURLToPath(new URL('../.cache/nb3/', import.meta.url))
+const localEnv = new URL('../../.env.local', import.meta.url)
 
 export const endpoint = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-nano-banana-3:generateContent'
 const prompt = 'Convert this into a layered editable SVG with separate <g> groups for the clean inpainted background, individual movable foreground objects as transparent RGBA images, and live editable <text> elements.'
@@ -29,7 +33,7 @@ export async function readGeminiKey(override?: string | string[]) {
   if (typeof override === 'string' && override.trim()) return override.trim()
   if (process.env.GEMINI_API_KEY?.trim()) return process.env.GEMINI_API_KEY.trim()
   try {
-    return parseEnv(await readFile(resolve('../.env.local'), 'utf8')).GEMINI_API_KEY?.trim()
+    return parseEnv(await readFile(localEnv, 'utf8')).GEMINI_API_KEY?.trim()
   } catch {
     return undefined
   }
@@ -54,20 +58,27 @@ async function uploadBytes(request: IncomingMessage) {
 }
 
 async function generate(photo: Buffer, mimeType: string, key: string, file: string) {
-  const upstream = await fetch(endpoint, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
-    signal: AbortSignal.timeout(120_000),
-    body: JSON.stringify({
-      contents: [{ parts: [{ inlineData: { mimeType, data: photo.toString('base64') } }, { text: prompt }] }],
-      generationConfig: { responseModalities: ['TEXT', 'IMAGE'], imageConfig: { imageSize: '1K', task: 'SVG_LAYERING' } },
-    }),
-  })
-  if (!upstream.ok) {
-    await upstream.body?.cancel()
-    throw new RequestError(upstream.status === 429 ? 429 : 502, `Gemini returned HTTP ${upstream.status}. Try again or choose a preset.`)
+  const signal = AbortSignal.timeout(120_000)
+  let result
+  try {
+    const upstream = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
+      signal,
+      body: JSON.stringify({
+        contents: [{ parts: [{ inlineData: { mimeType, data: photo.toString('base64') } }, { text: prompt }] }],
+        generationConfig: { responseModalities: ['TEXT', 'IMAGE'], imageConfig: { imageSize: '1K', task: 'SVG_LAYERING' } },
+      }),
+    })
+    if (!upstream.ok) {
+      await upstream.body?.cancel()
+      throw new RequestError(upstream.status === 429 ? 429 : 502, `Gemini returned HTTP ${upstream.status}. Try again or choose a preset.`)
+    }
+    result = await upstream.text()
+  } catch (error) {
+    if (signal.aborted) throw new RequestError(504, 'Gemini took too long to layer this photo. Try again or choose a preset.')
+    throw error
   }
-  const result = await upstream.text()
   await mkdir(cacheRoot, { recursive: true, mode: 0o700 })
   const temporary = `${file}.${randomUUID()}.tmp`
   await writeFile(temporary, result, { mode: 0o600 })
@@ -84,7 +95,7 @@ async function handle(request: IncomingMessage, surfacesOnly: boolean, onStage?:
   if (!imageTypes.has(mimeType)) throw new RequestError(415, 'Choose a JPEG, PNG, WebP, HEIC or HEIF photo.')
   const photo = await uploadBytes(request)
   const key = await readGeminiKey(request.headers['x-gemini-api-key'])
-  if (!key) throw new RequestError(503, 'Gemini credentials are missing on the server.')
+  if (!key) throw new RequestError(503, 'Set GEMINI_API_KEY in the NB3 LAB root .env.local to upload custom photos.')
   if (surfacesOnly) return detectSurfaces({ mimeType, data: photo.toString('base64') }, key)
   onStage?.('layering')
   // Keep each credential's cache isolated, including BYOK requests.

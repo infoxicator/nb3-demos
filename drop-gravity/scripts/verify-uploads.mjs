@@ -45,11 +45,15 @@ const mock = createServer(async (request, response) => {
   await delay(id === 'quick' ? 70 : 1200)
   line({ type: 'stage', stage: 'surfaces' })
   await delay(id === 'quick' ? 70 : 1200)
-  line(final)
-  response.end()
+  if (id === 'quick') response.end(JSON.stringify(final))
+  else {
+    line(final)
+    response.end()
+  }
 })
 await new Promise((resolve, reject) => mock.once('error', reject).listen(0, '127.0.0.1', resolve))
-const mockUrl = `http://127.0.0.1:${mock.address().port}/api/decompose`
+const apiPath = '/api/drop-gravity/decompose'
+const mockUrl = `http://127.0.0.1:${mock.address().port}${apiPath}`
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE })
 
 async function verify(width, height) {
@@ -60,8 +64,8 @@ async function verify(width, height) {
   page.on('pageerror', error => errors.push(error.message))
   let scenario = 'slow'
   const startRequests = received.length
-  await page.route('**/api/decompose', route => route.continue({ url: `${mockUrl}?scenario=${scenario}` }))
-  await page.goto(process.env.DEMO_URL ?? 'http://127.0.0.1:5173')
+  await page.route(`**${apiPath}`, route => route.continue({ url: `${mockUrl}?scenario=${scenario}` }))
+  await page.goto(process.env.DEMO_URL ?? 'http://127.0.0.1:5173/drop-gravity/')
 
   const button = name => page.getByRole('button', { name, exact: true })
   const job = page.getByRole('region', { name: 'Upload job' })
@@ -89,9 +93,9 @@ async function verify(width, height) {
   await job.getByAltText('Uploaded photo thumbnail').waitFor()
   await job.getByText('Keep playing presets while Gemini layers your photo').waitFor()
   assert.equal(await stage.getAttribute('aria-busy'), 'false')
-  assert.equal(await button('Drop Gravity').isEnabled(), true)
+  assert.equal(await button('Zero-G').isEnabled(), true)
   assert.equal(await page.locator('.stage-overlay').count(), 0)
-  await button('Drop Gravity').click()
+  await button('Zero-G').click()
   await page.waitForSelector('canvas[data-mode="gravity"]')
   await page.waitForTimeout(590)
   assert.notEqual(await tick(), still)
@@ -106,7 +110,7 @@ async function verify(width, height) {
   assert.ok(bounds)
   const neonStill = await tick()
   await page.mouse.click(bounds.x + bounds.width * 0.5, bounds.y + bounds.height * 0.31)
-  await page.waitForSelector('canvas[data-mode="gravity"]')
+  await page.waitForSelector('canvas[data-mode="zero-g"]')
   await page.waitForTimeout(250)
   assert.notEqual(await tick(), neonStill)
   assert.notEqual(await job.getAttribute('data-phase'), 'ready', 'Cannon must fire during the upload job')
@@ -118,7 +122,7 @@ async function verify(width, height) {
   assert.match(elapsed, /^0:0[4-9]$/)
   await button('Your Photo').waitFor()
   await stageTitle('Neon Shelf')
-  await page.waitForSelector('canvas[data-mode="gravity"]')
+  await page.waitForSelector('canvas[data-mode="zero-g"]')
   const pillBox = await job.boundingBox()
   const canvasBox = await canvas.boundingBox()
   assert.ok(pillBox.y + pillBox.height <= canvasBox.y, 'Pill must sit outside the artwork')
@@ -127,7 +131,7 @@ async function verify(width, height) {
 
   await button('Load Photo →').click()
   await loaded('record-room.jpg')
-  await page.waitForSelector('canvas[data-mode="still"]')
+  await page.waitForSelector('canvas[data-mode="zero-g"]')
   await button('Cozy Desk Chaos').click()
   await loaded('Cozy Desk Chaos')
   await button('Your Photo').click()

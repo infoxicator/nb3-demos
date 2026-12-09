@@ -1,12 +1,15 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { DOMParser, onWarningStopParsing } from '@xmldom/xmldom'
 import { readSurfaces, surfaceKinds } from '../src/lib/surfaceData.ts'
 import type { WorldSurface } from '../src/lib/surfaceData.ts'
 
-const surfaceCacheRoot = process.env.VERCEL ? join(tmpdir(), 'nb3-cache', 'drop-gravity-surfaces') : resolve('.cache/nb3/surfaces')
+const surfaceCacheRoot = process.env.VERCEL
+  ? join(tmpdir(), 'nb3-cache', 'drop-gravity-surfaces')
+  : fileURLToPath(new URL('../.cache/nb3/surfaces/', import.meta.url))
 
 const model = 'gemini-3.1-flash-lite'
 const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`

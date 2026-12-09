@@ -33,7 +33,8 @@ export function UploadJobPill({ job, onDismiss, onRetry, onLoad }: {
         : <Icon name="upload" size={14} />}</div>
       <div className="job-info">
         <div className="job-title"><b>NB3 LAB</b><span title={job.file.name}>{job.file.name}</span></div>
-        <p className="job-caption">
+        <p className="job-caption" role={job.phase === 'error' ? 'alert' : undefined}
+          title={job.phase === 'error' ? job.error : undefined}>
           {job.phase === 'error' ? job.error : job.phase === 'ready'
             ? 'Available in the preset switcher'
             : 'Keep playing presets while Gemini layers your photo'}
@@ -52,7 +53,7 @@ export function UploadJobPill({ job, onDismiss, onRetry, onLoad }: {
         ) : job.phase === 'ready' ? (
           <span className="job-ready" role="status">Ready · {job.photo.scene.sprites.length} layers</span>
         ) : (
-          <span className="job-error" role="alert">Upload failed</span>
+          <span className="job-error">Upload failed</span>
         )}
         <time className="job-timer" aria-label="Elapsed time" dateTime={`PT${elapsed}S`}>{timer}</time>
       </div>

@@ -5,6 +5,9 @@
   "buildCommand": "pnpm run build",
   "outputDirectory": "dist",
   "functions": {
+    "api/drop-gravity/decompose.mjs": {
+      "maxDuration": 150
+    },
     "api/**/*.{ts,mjs}": {
       "maxDuration": 60
     }
