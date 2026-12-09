@@ -12,8 +12,8 @@ const keyStorage = 'nb3-gemini-api-key'
 
 const presets = [
   { id: 'neon-cafe', name: 'Neon Café', path: `${assetBase}presets/neon-cafe.json`, photo: 'neon-cafe.jpg' },
-  { id: 'time-machine', name: 'Time Machine', path: `${assetBase}presets/time-machine.svg`, photo: 'time-machine.jpg' },
-  { id: 'weather-agent', name: 'Weather Agent', path: `${assetBase}presets/weather-agent.json`, photo: 'weather-agent.jpeg' },
+  { id: 'studio-desk', name: 'Studio Desk', path: `${assetBase}presets/studio-desk.json`, photo: 'studio-desk.jpg' },
+  { id: 'midnight-diner', name: 'Midnight Diner', path: `${assetBase}presets/midnight-diner.json`, photo: 'midnight-diner.jpg' },
 ]
 
 function readStoredApiKey() {
@@ -158,8 +158,15 @@ function App() {
       append({ text: 'Scene reset.', kind: 'result' })
       return
     }
-    const target = (kind === 'neon' && preset === 'neon-cafe'
-      ? scene.layers.find(layer => layer.id === 'subject-vespa' && layer.display === 'block') : undefined) ?? hackTarget
+    const featuredId = preset === 'neon-cafe'
+      ? 'subject-vespa'
+      : preset === 'studio-desk'
+        ? 'subject-synth'
+        : preset === 'midnight-diner'
+          ? 'subject-jukebox'
+          : undefined
+    const target = (kind === 'neon' && featuredId
+      ? scene.layers.find(layer => layer.id === featuredId && layer.display === 'block') : undefined) ?? hackTarget
     if (!target) return
     setSelected(target.id)
     setHover(null)
@@ -198,16 +205,33 @@ function App() {
 
   function demoEdit() {
     if (!scene) return
-    const cafe = preset === 'neon-cafe'
-    const object = cafe ? 'subject-vespa' : 'subject-banana'
-    const sign = cafe ? 'title-coffee-code' : 'title-subtitle'
-    const prop = cafe ? 'subject-plant' : 'title-logo'
-    const patches: Record<string, Partial<Layer>> = {
-      [object]: cafe
-        ? { filter: 'hue-rotate(154deg) saturate(1.22)', transform: 'rotate(-3deg)' }
-        : { filter: 'hue-rotate(63deg) saturate(1.35)', transform: 'rotate(-12deg) scale(1.12)', x: 620, y: 409 },
-      [sign]: cafe ? { text: 'AFTER HOURS', color: '#ffe3a8' } : { text: 'TIME TRAVEL IS NOW IN BETA', color: '#cbf2ff' },
-      [prop]: { display: 'none' },
+    let object = 'subject-vespa'
+    let patches: Record<string, Partial<Layer>> = {}
+    if (preset === 'neon-cafe') {
+      object = 'subject-vespa'
+      patches = {
+        'subject-vespa': { filter: 'hue-rotate(154deg) saturate(1.22)', transform: 'rotate(-3deg)' },
+        'title-coffee-code': { text: 'AFTER HOURS', color: '#ffe3a8' },
+        'subject-plant': { display: 'none' },
+      }
+    } else if (preset === 'studio-desk') {
+      object = 'subject-synth'
+      const liveNode = scene.layers.find(layer => layer.kind === 'text' && /live/i.test(layer.text))
+      const shipNode = scene.layers.find(layer => layer.kind === 'text' && /ship/i.test(layer.text))
+      patches = {
+        'subject-synth': { filter: 'hue-rotate(140deg) saturate(1.3)', transform: 'rotate(-5deg) scale(1.06)' },
+        ...(liveNode ? { [liveNode.id]: { text: 'SHIPPED', color: '#00e5a0' } } : {}),
+        ...(shipNode ? { [shipNode.id]: { text: 'BUILD', color: '#ffe135' } } : {}),
+        'subject-mug': { display: 'none' },
+      }
+    } else if (preset === 'midnight-diner') {
+      object = 'subject-jukebox'
+      const titleNode = scene.layers.find(layer => layer.kind === 'text' && /night/i.test(layer.text))
+      patches = {
+        'subject-jukebox': { filter: 'hue-rotate(170deg) saturate(1.4)', transform: 'rotate(4deg) scale(1.08)' },
+        ...(titleNode ? { [titleNode.id]: { text: 'AFTER PARTY', color: '#7df9ff' } } : {}),
+        'subject-pancakes': { display: 'none' },
+      }
     }
     const baseById = new Map(baseline.current.map(layer => [layer.id, layer]))
     const layers = scene.layers.map(layer => {
@@ -358,7 +382,7 @@ function App() {
               setSelected(kept.selected)
               setKept(null)
             }}>Restore layers</button><a className="bake" href={kept.image.png} download="baked-reality.png">↓ Download PNG</a></>
-            : <>{(preset === 'neon-cafe' || preset === 'time-machine') && <button className="upload" disabled={!!busy || !scene} onClick={demoEdit}>Demo Edit</button>}
+            : <>{(preset === 'neon-cafe' || preset === 'studio-desk' || preset === 'midnight-diner') && <button className="upload" disabled={!!busy || !scene} onClick={demoEdit}>Demo Edit</button>}
               <button className="bake" disabled={!!busy || !scene} onClick={() => void bake()}><span aria-hidden="true">✦</span> Bake Reality</button></>}
       </div>
     </header>
@@ -369,7 +393,7 @@ function App() {
         busy={busy} error={error} onDropFile={file => void upload(file)} />
       <Inspector scene={scene} selected={kept ? undefined : selected} hovered={hovered} selecting={dragging} hover={setHover} select={setSelected}
         inspect={inspect} toggleInspect={toggleInspect} update={update} reorder={reorder} entries={entries} execute={execute} clearConsole={() => setEntries([])}
-        groupEdit={groupEdit} hack={hack} cafe={preset === 'neon-cafe'} locked={!!busy || !!comparison || !!kept} canHack={!!hackTarget}
+        groupEdit={groupEdit} hack={hack} neonLabel={preset === 'neon-cafe' ? 'Neon Vespa' : preset === 'studio-desk' ? 'Cyber Synth' : preset === 'midnight-diner' ? 'Neon Jukebox' : 'Cyber Shift'} locked={!!busy || !!comparison || !!kept} canHack={!!hackTarget}
         reset={() => {
           const initial = baseline.current.find(layer => layer.id === selectedId)
           if (initial) update(initial.id, initial)

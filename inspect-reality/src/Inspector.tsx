@@ -121,12 +121,12 @@ function Computed({ node }: { node: Layer }) {
 }
 
 export function Inspector({ scene, selected, hovered, selecting, hover, select, inspect, toggleInspect, update, reorder, reset, entries, execute, clearConsole,
-  groupEdit, hack, cafe, locked, canHack }: {
+  groupEdit, hack, neonLabel, locked, canHack }: {
   scene: Scene | null; selected?: Layer; hovered: string | null; selecting: boolean;
   hover: (id: string | null) => void; select: (id: string) => void;
   inspect: boolean; toggleInspect: () => void; update: (id: string, patch: Partial<Layer>) => void; reorder: (delta: number) => void; reset: () => void
   entries: ConsoleEntry[]; execute: (command: string) => void; clearConsole: () => void
-  groupEdit: GroupEdit; hack: (kind: Hack) => void; cafe: boolean; locked: boolean; canHack: boolean
+  groupEdit: GroupEdit; hack: (kind: Hack) => void; neonLabel: string; locked: boolean; canHack: boolean
 }) {
   const [tab, setTab] = useState<'Styles' | 'Computed'>('Styles')
   const [editing, setEditing] = useState<string | null>(null)
@@ -176,7 +176,7 @@ export function Inspector({ scene, selected, hovered, selecting, hover, select, 
     </div>
     <div className="hacks" aria-label="Reality Hacks">
       <span>Reality Hacks</span>
-      <button disabled={locked || !canHack} onClick={() => hack('neon')}>{cafe ? 'Neon Vespa' : 'Cyber Shift'}</button>
+      <button disabled={locked || !canHack} onClick={() => hack('neon')}>{neonLabel}</button>
       <button disabled={locked || !canHack} onClick={() => hack('giant')}>Giant Mode</button>
       <button disabled={locked || !canHack} onClick={() => hack('snap')}>Thanos Snap</button>
       <button className="hack-reset" disabled={locked || !scene} onClick={() => hack('reset')}>Reset Scene</button>
